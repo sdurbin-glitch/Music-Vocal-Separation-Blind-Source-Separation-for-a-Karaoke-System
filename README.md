@@ -51,7 +51,7 @@ We utilize the **MUSDB18-HQ** dataset, featuring 150 full-length tracks provided
 
 *   **Vocal Target:** Isolated vocal stem.
 *   **Accompaniment Target:** Linear sum of drums, bass, and "other" stems.
-*   **Pre-processing:** All audio tracks are downmixed from stereo to mono.
+*   **Pre-processing:** All audio tracks are treated as stereo.
 
 | Parameter | Value |
 | :--- | :--- |
