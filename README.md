@@ -1,75 +1,71 @@
-# Music Vocal Separation: Blind Source Separation for a Karaoke System
+# Music Vocal Separation for a Karaoke System
 
-[![Python 3.8+](https://shields.io)](https://python.org)
-[![Evaluation](https://shields.io)](https://github.com)
-[![Dataset](https://shields.io)](https://zenodo.org)
+Group 4 · Emma Bai, Seth Durbin, Andrew Zigerelli
 
-**Group 4 Project Proposal**  
-*Contributors: Emma Bai, Seth Durbin, Andrew Zigerelli*
+We estimated vocals and accompaniment from music mixtures using supervised NMF and compared it with unsupervised NMF and stereo ICA on the same 50 MUSDB18-HQ test songs. We learned separate vocal and accompaniment dictionaries from 10 training songs. Five validation songs selected 8 atoms per source and an activation penalty of 0.01.
 
----
+## Results
 
-## Problem and Significance
+Each entry is the median across 50 songs, in dB. Higher is better. The original team ICA scores are in [ica.txt](results/ica.txt).
 
-Karaoke and singing practice frequently require instrumental accompaniments, but original studio stems are often unavailable. We investigate how to recover these components from a mixed audio signal.
+| Method | Vocal SDR | Vocal SIR | Vocal SAR | Accomp. SDR | Accomp. SIR | Accomp. SAR |
+|---|---:|---:|---:|---:|---:|---:|
+| ICA | −9.20 | −5.03 | −1.32 | 0.90 | 5.67 | 6.11 |
+| Unsupervised NMF | −7.89 | −7.27 | **6.06** | 3.72 | 4.97 | 9.51 |
+| Supervised NMF | **−0.23** | **4.52** | 2.32 | **7.91** | **10.83** | **10.71** |
 
-Given a mixture:
-$$x(t) = v(t) + a(t)$$
+[Excel comparison](results/MUSDB18-HQ%20comparison.xlsx) · [50-song summary](results/test50_summary.csv) · [Per-song scores](results/test50_tracks.csv) · [K and L1 experiments](results/tuning/)
 
-Our goal is to isolate:
-*   $v(t)$ : The vocal track
-*   $a(t)$ : The accompaniment track
+## Listen
 
-This blind source separation task is fundamentally underdetermined, as infinitely many pairs of $(v, a)$ can sum to the identical mixture. For practical karaoke applications, the primary challenge lies in a performance trade-off: residual vocal leakage makes the accompaniment difficult to use, whereas overly aggressive suppression artifactually damages overlapping instrumental frequencies.
+[Play SDRNR](demo/01-SDRNR.wav). Each segment uses the same 12 seconds of the song, with levels matched for playback.
 
----
+| Time | Audio |
+|---|---|
+| 0:00–0:12 | Mixture |
+| 0:13–0:25 | Supervised NMF accompaniment |
+| 0:26–0:38 | Unsupervised NMF accompaniment |
 
-## Approach
+## Run from the repository root
 
-### Baselines
-Our baseline will be unsupervised NMF, this is because it models the spectral structure of music directly and it does not rely on the mixing assumptions which ICA depends on.
-We discovered that NMF factorizes the magnitude spectrogram into spectral bases and their activations over time, and rebuilds the vocals and accompaniment by grouping components and applying soft masks.
-We will also run ICA as a secondary baseline, in order to see where its assumptions of linear mixing and statistically independent sources will still break down on real music.
-Other approaches, such as REPET and robust PCA, which assume a repeating or low-rank accompaniment, will also be included in our comparisons.
+Install the dependencies with `python -m pip install -r requirements.txt`. The [selected model](results/models/k8.npz) is included. To separate a 44.1 kHz mixture and write `vocals.wav` and `accompaniment.wav`, choose a new output directory and run:
 
-### Main Method: Supervised NMF with $L_1$ Regularization
-Our main method will then be the supervised NMF with a separate spectral dictionary for each source.These two dictionaries are from isolated vocal and accompaniment stems, and we can give each dictionary component a known source label. We will compute magnitude spectrograms of the vocal and accompaniment stems and use NMF to learn one non-negative dictionary for each stem in training. At separation time, we will concatenate the two dictionaries and will keep them fixed, estimate the activations from the mixture alone, and combine each dictionary with its own activations to get a magnitude estimate for each source. These estimates then define Wiener-style soft masks, which we apply to the complex STFT of the mixture; we will keep the mixture phase and use an inverse STFT to reconstruct the vocals and accompaniment.
+```bash
+python -m methods.supervised_nmf.final_nmf separate \
+  --model results/models/k8.npz --penalty 0.01 \
+  --mixture path/to/mixture.wav --out results/cache/my-song
+```
 
-Besides, motivated by sparse representation, we also examine an L1 penalty on the activations. These dictionaries will cover many sounds before the regulation, a single frame typically needs only a few of them, and the penalty encourages the model to explain the frames with fewer atoms.
+### Reproduce the experiments
 
-### Research Focus
-1.  Will supervised NMF (incorporating distinct vocal and accompaniment dictionaries with $L_1$ regularization) yield superior separation performance compared to unsupervised NMF and ICA baselines?
-2.  How does the number of spectral components specified in each dictionary affect the overall separation quality?
-3.  Does enforcing temporal sparsity on the active dictionary components in each frame improve source isolation and reduce audio artifacts?
+The [split manifest](data/full_split.json) lists the 10 training, 5 validation and 50 test songs. Put the extracted dataset under `data/musdb18hq/{train,test}/`, or download those songs with the first command below. The experiment scripts write intermediate files under `results/cache/`.
 
----
+```bash
+python -m data.fetch_subset data/musdb18hq --manifest data/full_split.json
+python -m experiments.select_nmf
+python -m experiments.quantitative unsupervised --pilot
+python -m experiments.run_benchmark --workers 2
+python -m experiments.test_grid
+python -m experiments.compare_l1
+```
 
-## Dataset and Evaluation
+The published unsupervised run used NumPy on the three pilot songs and Apple Metal on the other 47. To reproduce that setup on an Apple GPU, install `mlx==0.32.5`. After scoring the three pilot songs, run `python -m methods.unsupervised_nmf.prepare_factors`, then `python -m experiments.run_benchmark --gpu-factors --workers 2`. Without precomputed factors the benchmark uses NumPy. The published main comparison reads the team's fixed ICA log.
 
-### Data Pipeline
-We utilize the **MUSDB18-HQ** dataset, featuring 150 full-length tracks provided as uncompressed 44.1 kHz stereo mixtures alongside isolated stems.
+To refit the selected dictionaries from the training stems, run:
 
-*   **Vocal Target:** Isolated vocal stem.
-*   **Accompaniment Target:** Linear sum of drums, bass, and "other" stems.
-*   **Pre-processing:** All audio tracks are treated as stereo.
+```bash
+python -m methods.supervised_nmf.final_nmf train --data data/musdb18hq \
+  --rank 8 --model results/cache/retrained-k8.npz
+```
 
-| Parameter | Value |
-| :--- | :--- |
-| **FFT Length** | 2048 |
-| **Window Size** | 2048 |
-| **Hop Length** | 256 |
-| **Window Function** | Hann |
-| **Train-Test Split** | 2:1 |
+The [three-song pilot](results/pilot/pilot3_summary.csv) used K = 16 and no activation penalty. After pilot scoring, `python -m experiments.compare_methods --pilot` rebuilds that comparison. To run the standalone baselines, use `python -m methods.unsupervised_nmf.NMF_baseline path/to/mixture.wav` or `python -m methods.ica --archive data/musdb18hq.zip`.
 
-### Metrics
-*   **Objective Metrics:** We evaluate full test songs using the standardized `museval` (`BSSEval v4`) Python package. This benchmark computes frame-wise:
-    *   Source-to-Distortion Ratio (**SDR**)
-    *   Source-to-Interference Ratio (**SIR**)
-    *   Source-to-Artifact Ratio (**SAR**)
-*   **Subjective Metrics:** Quantitative benchmarks will be supplemented by a subjective listening test.
+## Methods and evaluation
 
----
+- [Supervised NMF](methods/supervised_nmf/) fixes the two learned dictionaries and fits their activations on a mono mixture. Squared-magnitude soft masks reconstruct each source using the mixture phase.
+- [Unsupervised NMF](methods/unsupervised_nmf/) fits 20 components per mixture and groups them into six clusters. Clusters 2 and 3 form the vocal estimate.
+- [ICA](methods/ica.py) takes the left and right channels as two observed mixtures. For scoring, the estimated components are matched to the vocal and accompaniment references.
 
-## References
+Both NMF methods use a 2,048-sample Hann window. The hop is 256 samples for unsupervised NMF and 512 for supervised NMF. The vocal reference is the isolated vocal stem. The accompaniment reference sums drums, bass and other. SDR, SIR and SAR use one-second windows and a per-song median before the median across songs. Dictionary selection uses whole-song accompaniment SI-SDR on the validation set.
 
-*   Rafii, Z., Liutkus, A., Stöter, F.-R., Mimilakis, S. I., & Bittner, R. (2019). *MUSDB18-HQ -- an uncompressed version of MUSDB18*. Zenodo. [https://doi.org](https://doi.org)
+Dataset: [MUSDB18-HQ, Rafii et al. (2019)](https://doi.org/10.5281/zenodo.3338373).

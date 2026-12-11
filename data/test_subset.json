@@ -1,0 +1,12 @@
+{
+  "train": [
+    "Strand Of Oaks - Spacestation", "BigTroubles - Phantom", "ANiMAL - Rockshow",
+    "Triviul - Dorothy", "Hezekiah Jones - Borrowed Heart", "Flags - 54",
+    "Fergessen - Back From The Start", "Celestial Shore - Die For Us",
+    "AvaLuna - Waterduct", "The Scarlet Brand - Les Fleurs Du Mal"
+  ],
+  "test": [
+    "The Easton Ellises (Baumi) - SDRNR", "Bobby Nobody - Stitch Up",
+    "Al James - Schoolboy Facination"
+  ]
+}

@@ -2,7 +2,8 @@
 import librosa
 import museval
 import numpy as np
-import os
+import argparse
+from pathlib import Path
 import soundfile as sf
 import zipfile
 
@@ -49,8 +50,14 @@ class ICA:
 
 if __name__ == "__main__":
 
+    parser = argparse.ArgumentParser(description="Evaluate stereo ICA on the MUSDB18-HQ archive.")
+    parser.add_argument("--archive", type=Path, default=Path("data/musdb18hq.zip"))
+    parser.add_argument("--out", type=Path, default=Path("results/cache/ica_audio"))
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
     ica = ICA()
-    with zipfile.ZipFile("musdb18hq.zip") as archive:
+    with zipfile.ZipFile(args.archive) as archive:
         root = zipfile.Path(archive)
         train = root/"train"
         test = root/"test"
@@ -59,6 +66,7 @@ if __name__ == "__main__":
         #if dir1.name == "train" or dir1.name == "test":
         # save wavs in tmp to inspect, only 1 at a time for space reasons
             for dir2 in dir1.iterdir():
+                print(dir2.name)
                 accompany_list = []
                 vocals = None
                 for wav in dir2.iterdir():
@@ -69,18 +77,18 @@ if __name__ == "__main__":
                         audio, sr = librosa.load(stream, sr=None,
                                                  mono=(wav.name!="mixture.wav"))
                                                  
-                        sf.write(f"/tmp/{wav.name}", audio.T, sr)
+                        sf.write(args.out / wav.name, audio.T, sr)
                         if wav.name == "vocals.wav":
                             vocals = audio
                     if wav.name == "mixture.wav":
                             H,A = ica.fit(audio)
-                            sf.write(f"/tmp/source1.wav", H[0,:], sr)
-                            sf.write(f"/tmp/source2.wav", H[1,:], sr)
+                            sf.write(args.out / "source1.wav", H[0,:], sr)
+                            sf.write(args.out / "source2.wav", H[1,:], sr)
                     else:
                         if wav.name != "vocals.wav":
                             accompany_list.append(audio)
                 accompaniment = np.sum(accompany_list, axis=0)
-                sf.write(f"/tmp/accompaniment.wav", accompaniment, sr)
+                sf.write(args.out / "accompaniment.wav", accompaniment, sr)
                 references = np.stack([vocals, accompaniment])
 
                 # calc metrics
